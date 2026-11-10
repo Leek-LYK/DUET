@@ -10,6 +10,7 @@ from mjlab.rl import (
 def unitree_g1_23dof_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
   """Create RL runner configuration for Unitree G1-23DOF velocity task."""
   return RslRlOnPolicyRunnerCfg(
+    logger="tensorboard",
     actor=RslRlModelCfg(
       hidden_dims=(512, 256, 128),
       activation="elu",

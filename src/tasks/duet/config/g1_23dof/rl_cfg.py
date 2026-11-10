@@ -50,7 +50,7 @@ class DuetPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
   """Weight of the symmetry loss when ``symmetry_mode`` includes it.
   HOMIE uses ``symmetry_scale = 1.0``."""
 
-  entropy_schedule: dict | None = field(
+  entropy_schedule: dict[str, float | int] | None = field(
     default_factory=lambda: {
       "high": 0.01,
       # Schedule inverted on 2026-09-15 (arm-robustness pass): high exploration
@@ -119,6 +119,7 @@ def unitree_g1_23dof_duet_ppo_runner_cfg(
 
   return RslRlOnPolicyRunnerCfg(
     seed=seed,
+    logger="tensorboard",
     actor=RslRlModelCfg(
       hidden_dims=(512, 256, 128),
       activation="elu",
