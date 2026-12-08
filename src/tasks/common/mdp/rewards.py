@@ -645,6 +645,9 @@ class idle_position_anchor(ManagerTermBase):
     self.was_lin_idle[env_ids] = False
     self.was_yaw_idle[env_ids] = False
 
+  def _anchor_pose(self, env, asset):
+    return asset.data.root_link_pos_w, asset.data.root_link_quat_w
+
   def __call__(
     self,
     env: ManagerBasedRlEnv,
@@ -668,8 +671,9 @@ class idle_position_anchor(ManagerTermBase):
     is a problem for manipulation, and that is still penalised.
     """
     asset: Entity = env.scene[asset_cfg.name]
-    pos_xy = asset.data.root_link_pos_w[:, :2]
-    rot = matrix_from_quat(asset.data.root_link_quat_w)
+    pos, quat = self._anchor_pose(env, asset)
+    pos_xy = pos[:, :2]
+    rot = matrix_from_quat(quat)
     yaw = torch.atan2(rot[:, 1, 0], rot[:, 0, 0])
 
     command = env.command_manager.get_command(command_name)

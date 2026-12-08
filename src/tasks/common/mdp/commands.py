@@ -63,11 +63,13 @@ class BaseHeightCommandCfg(CommandTermCfg):
   floor_stages: tuple[tuple[int, float], ...] | None = None
 
   # Mixture curriculum (height half): fraction of envs whose height command is
-  # pinned at the nominal standing height ``height_range[1]`` at resample time.
+  # pinned at the nominal standing height at resample time.
   # Driven over training by ``curriculums.command_mix``; keeps a slice of
   # nominal-height envs alive so height randomisation never crowds out plain
   # standing/walking.
   nominal_env_fraction: float = 0.0
+  # Optionally set the nominal target independently of the sampled height band.
+  nominal_height: float | None = None
 
   def build(self, env: ManagerBasedRlEnv) -> BaseHeightCommand:
     return BaseHeightCommand(self, env)
@@ -76,16 +78,20 @@ class BaseHeightCommandCfg(CommandTermCfg):
 class BaseHeightCommand(CommandTerm):
   cfg: BaseHeightCommandCfg
 
+  @property
+  def nominal_height(self) -> float:
+    return self.cfg.height_range[1] if self.cfg.nominal_height is None else self.cfg.nominal_height
+
   def __init__(self, cfg: BaseHeightCommandCfg, env: ManagerBasedRlEnv):
     super().__init__(cfg, env)
     self._height = torch.zeros(self.num_envs, 1, device=self.device)
     # Per-env sampled targets: squat (applied while standing) and walk (applied
     # while moving). Both initialized to the standing height.
     self._squat_target = torch.full(
-      (self.num_envs, 1), cfg.height_range[1], device=self.device
+      (self.num_envs, 1), self.nominal_height, device=self.device
     )
     self._walk_target = torch.full(
-      (self.num_envs, 1), cfg.height_range[1], device=self.device
+      (self.num_envs, 1), self.nominal_height, device=self.device
     )
     # GUI state (set in create_gui, used in compute).
     self._gui_enabled = None
@@ -125,8 +131,8 @@ class BaseHeightCommand(CommandTerm):
     hi = self.cfg.height_range[1]
     n = len(env_ids)
     if not self.cfg.enabled:
-      self._squat_target[env_ids] = hi
-      self._walk_target[env_ids] = hi
+      self._squat_target[env_ids] = self.nominal_height
+      self._walk_target[env_ids] = self.nominal_height
       return
     # Standing envs may squat down to the (curriculum) floor.
     self._squat_target[env_ids] = torch.empty(n, 1, device=self.device).uniform_(
@@ -143,10 +149,14 @@ class BaseHeightCommand(CommandTerm):
         torch.rand(n, 1, device=self.device) < self.cfg.nominal_env_fraction
       )
       self._squat_target[env_ids] = torch.where(
-        nominal, torch.full_like(nominal, hi, dtype=torch.float), self._squat_target[env_ids]
+        nominal,
+        torch.full_like(self._squat_target[env_ids], self.nominal_height),
+        self._squat_target[env_ids],
       )
       self._walk_target[env_ids] = torch.where(
-        nominal, torch.full_like(nominal, hi, dtype=torch.float), self._walk_target[env_ids]
+        nominal,
+        torch.full_like(self._walk_target[env_ids], self.nominal_height),
+        self._walk_target[env_ids],
       )
 
   def _update_command(self) -> None:
@@ -175,10 +185,10 @@ class BaseHeightCommand(CommandTerm):
       enabled = server.gui.add_checkbox("Enable", initial_value=False)
       slider = server.gui.add_slider(
         "height",
-        min=lo,
-        max=hi,
+        min=min(lo, self.nominal_height),
+        max=max(hi, self.nominal_height),
         step=0.01,
-        initial_value=hi,
+        initial_value=self.nominal_height,
       )
     self._gui_enabled = enabled
     self._gui_slider = slider

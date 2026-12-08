@@ -46,6 +46,8 @@ _TERM_RULES: dict[str, tuple[list[int], list[float]]] = {
   "foot_air_time": ([1, 0], [1.0, 1.0]),
   "foot_contact": ([1, 0], [1.0, 1.0]),
   "foot_contact_forces": ([3, 4, 5, 0, 1, 2], [1.0, -1.0, 1.0, 1.0, -1.0, 1.0]),
+  "waist_reference_pos": ([0], [-1.0]),
+  "waist_reference_vel": ([0], [-1.0]),
   "height_command": ([0], [1.0]),
 }
 
@@ -60,6 +62,17 @@ def _joint_perm_sign(joint_names: list[str]) -> tuple[list[int], list[float]]:
   perm: list[int] = []
   sign: list[float] = []
   for n in joint_names:
+    if n.startswith(("leg_l", "leg_r", "zarm_l", "zarm_r")):
+      # Roban's first hip axis is diagonal and changes sign between the two
+      # sides. Derive these signs from the reflected axial vectors in its MJCF;
+      # joint numbers are not interchangeable with G1's pitch/roll names.
+      prefix, side_number, suffix = n.split("_")
+      side, number = side_number[0], int(side_number[1:])
+      mate = f"{prefix}_{'r' if side == 'l' else 'l'}{number}_{suffix}"
+      signs = (-1, -1, -1, 1, 1, -1) if prefix == "leg" else (1, -1, -1, 1)
+      perm.append(idx[mate])
+      sign.append(float(signs[number - 1]))
+      continue
     if n.startswith("left_"):
       mate = "right_" + n[len("left_") :]
     elif n.startswith("right_"):
@@ -123,7 +136,7 @@ def _group_perm_sign(env, group: str, jp: list[int], js: list[float]):
       p, s = jp[:dim], js[:dim]  # the lower-body action joints (first `dim`)
     elif name == "height_scan":
       p, s = _height_scan_perm(env, group, dim)
-    elif name == "arm_traj_vel":
+    elif name in ("arm_traj_vel", "arm_reference_pos", "arm_reference_vel"):
       # Per-arm-joint vector in the arm action term's joint order: same rule
       # as the joint terms (swap left<->right, flip roll/yaw), restricted to
       # the driven joints.
